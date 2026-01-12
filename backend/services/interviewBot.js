@@ -48,6 +48,21 @@ class InterviewBot extends ActivityHandler {
 
         const meetingId = this.getMeetingId(context);
         
+        // Check if we're in a meeting and haven't joined the call yet
+        const isMeeting = context.activity.channelData?.meeting?.id || 
+                         context.activity.conversation?.id?.includes('meeting');
+        
+        if (isMeeting) {
+          const meetingState = this.meetingStates.get(meetingId);
+          const hasJoinedCall = meetingState?.callId && meetingState?.status === 'call_joined';
+          
+          if (!hasJoinedCall) {
+            logger.info('Detected meeting context, attempting to join call', { meetingId });
+            // Try to join the call
+            await this.handleBotJoinedMeeting(context, meetingId);
+          }
+        }
+        
         // Get or create RealtimeService session for this conversation
         let realtimeService = this.realtimeSessions.get(meetingId);
         
@@ -82,7 +97,7 @@ class InterviewBot extends ActivityHandler {
             });
             // Fall back to echo mode if connection fails
             const replyText = `Echo: ${context.activity.text}`;
-            await context.sendActivity(MessageFactory.text(replyText, replyText));
+            await context.sendActivity(MessageFactory.text(replyText));
             await next();
             return;
           }
@@ -104,7 +119,7 @@ class InterviewBot extends ActivityHandler {
           const response = await this.waitForResponse(realtimeService, 30000);
           
           if (response) {
-            await context.sendActivity(MessageFactory.text(response, response));
+            await context.sendActivity(MessageFactory.text(response));
             logger.info('AI response sent successfully');
           } else {
             await context.sendActivity('I\'m thinking... (response timeout after 30 seconds)');
@@ -194,7 +209,10 @@ class InterviewBot extends ActivityHandler {
    */
   async handleBotJoinedMeeting(context, meetingId) {
     try {
-      logger.info('Initializing bot for meeting:', meetingId);
+      // #region agent log
+      fetch('http://127.0.0.1:7243/ingest/0a6c4048-1168-4714-a7b6-55bf15a73931',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'interviewBot.js:210',message:'handleBotJoinedMeeting ENTRY',data:{meetingId,channelData:context.activity.channelData?.meeting,conversationId:context.activity.conversation?.id},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'A'})}).catch(()=>{});
+      // #endregion
+      logger.info('Bot joined meeting, initiating call join', { meetingId });
 
       // Initialize meeting state
       this.meetingStates.set(meetingId, {
@@ -207,50 +225,154 @@ class InterviewBot extends ActivityHandler {
 
       // Send text notification
       await context.sendActivity(
-        MessageFactory.text('AI Interview Bot has joined the meeting. Initializing...')
+        MessageFactory.text('AI Interview Bot is joining the call...')
       );
 
-      // Initialize OpenAI Realtime API session (this works in Node.js)
-      await this.initializeRealtimeSession(meetingId);
-
-      // Get meeting join URL from context or state
-      const joinUrl = context.activity.channelData?.meeting?.joinUrl || 
-                      this.meetingStates.get(meetingId)?.joinUrl;
-
-      // Try to initialize ACS calling service for audio (if available)
-      // Note: ACS Calling SDK is browser-only, so this will likely fail in Node.js
-      if (joinUrl && ACSCallingService && process.env.ACS_CONNECTION_STRING) {
-        try {
-          await this.initializeACSCalling(meetingId, joinUrl);
-          // Connect audio streams if ACS is available
-          await this.connectAudioStreams(meetingId);
-          logger.info('ACS audio initialized (if browser environment)', { meetingId });
-        } catch (error) {
-          logger.warn('ACS calling not available, continuing in text-only mode', {
-            meetingId,
-            error: error.message,
-            note: 'ACS Calling SDK requires browser APIs - this is expected in Node.js',
-          });
+      // Get meeting join URL from context
+      let joinUrl = context.activity.channelData?.meeting?.joinUrl;
+      
+      // #region agent log
+      fetch('http://127.0.0.1:7243/ingest/0a6c4048-1168-4714-a7b6-55bf15a73931',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'interviewBot.js:229',message:'joinUrl from channelData',data:{joinUrl,hasChannelData:!!context.activity.channelData?.meeting},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'B'})}).catch(()=>{});
+      // #endregion
+      
+      // If no joinUrl, try to construct one from conversation ID
+      if (!joinUrl) {
+        const conversationId = context.activity.conversation?.id;
+        if (conversationId && conversationId.includes('meeting_')) {
+          // Extract thread ID from conversation ID
+          const threadMatch = conversationId.match(/meeting_([^@]+)/);
+          if (threadMatch) {
+            const threadId = threadMatch[1];
+            // Construct a basic join URL (Teams will handle the actual join)
+            joinUrl = `https://teams.microsoft.com/l/meetup-join/19:meeting_${threadId}@thread.v2`;
+            // #region agent log
+            fetch('http://127.0.0.1:7243/ingest/0a6c4048-1168-4714-a7b6-55bf15a73931',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'interviewBot.js:241',message:'Constructed joinUrl from conversationId',data:{joinUrl,threadId,conversationId},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'B'})}).catch(()=>{});
+            // #endregion
+            logger.info('Constructed join URL from conversation ID', { joinUrl, threadId });
+          }
         }
-      } else {
-        logger.info('Bot initialized in text-only mode (ACS not configured or not available)', {
-          meetingId,
-          hasJoinUrl: !!joinUrl,
-          hasACSService: !!ACSCallingService,
-          hasACSConfig: !!process.env.ACS_CONNECTION_STRING,
-        });
       }
 
-      logger.info('Bot fully initialized for meeting', { meetingId });
+      if (!joinUrl) {
+      // #region agent log
+      fetch('http://127.0.0.1:7243/ingest/0a6c4048-1168-4714-a7b6-55bf15a73931',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'interviewBot.js:246',message:'NO joinUrl - falling back to chat',data:{meetingId},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'B'})}).catch(()=>{});
+      // #endregion
+        logger.warn('No meeting join URL available, falling back to chat-only mode');
+        await context.sendActivity(
+          MessageFactory.text('Unable to join call: No meeting URL. I can still chat with you!')
+        );
+        
+        // Initialize text-only mode
+        await this.initializeRealtimeSession(meetingId);
+        return;
+      }
+
+      // Join the Teams call (this will trigger /api/calling webhooks)
+      try {
+        // #region agent log
+        fetch('http://127.0.0.1:7243/ingest/0a6c4048-1168-4714-a7b6-55bf15a73931',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'interviewBot.js:258',message:'Calling joinTeamsCall',data:{meetingId,joinUrl},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'A'})}).catch(()=>{});
+        // #endregion
+        await this.joinTeamsCall(meetingId, joinUrl, context);
+        
+        // #region agent log
+        fetch('http://127.0.0.1:7243/ingest/0a6c4048-1168-4714-a7b6-55bf15a73931',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'interviewBot.js:261',message:'joinTeamsCall SUCCESS',data:{meetingId},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'A'})}).catch(()=>{});
+        // #endregion
+        await context.sendActivity(
+          MessageFactory.text('Successfully joined the call! I can now hear and speak.')
+        );
+        
+        logger.info('Bot successfully joined call', { meetingId });
+      } catch (callError) {
+        // #region agent log
+        fetch('http://127.0.0.1:7243/ingest/0a6c4048-1168-4714-a7b6-55bf15a73931',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'interviewBot.js:266',message:'joinTeamsCall ERROR',data:{meetingId,errorMessage:callError.message,statusCode:callError.statusCode,errorBody:callError.body,errorName:callError.name},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'A'})}).catch(()=>{});
+        // #endregion
+        logger.error('Failed to join Teams call, falling back to chat-only', {
+          meetingId,
+          error: callError.message,
+          stack: callError.stack,
+        });
+        
+        await context.sendActivity(
+          MessageFactory.text('Unable to join the audio call. I can still chat with you!')
+        );
+        
+        // Fall back to text-only mode
+        await this.initializeRealtimeSession(meetingId);
+      }
 
     } catch (error) {
       logger.error('Error handling bot join:', error);
-      // Try to continue with text-only mode
+      
       try {
+        await context.sendActivity(
+          MessageFactory.text('Sorry, I had trouble joining. Let me try chat-only mode.')
+        );
         await this.initializeRealtimeSession(meetingId);
       } catch (fallbackError) {
         logger.error('Failed to initialize fallback text-only mode:', fallbackError);
       }
+    }
+  }
+
+  /**
+   * Join Teams call via Microsoft Graph API
+   * @param {string} meetingId - Meeting ID
+   * @param {string} joinUrl - Teams meeting join URL
+   * @param {Object} context - Turn context
+   */
+  async joinTeamsCall(meetingId, joinUrl, context) {
+    try {
+      // #region agent log
+      fetch('http://127.0.0.1:7243/ingest/0a6c4048-1168-4714-a7b6-55bf15a73931',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'interviewBot.js:301',message:'joinTeamsCall ENTRY',data:{meetingId,joinUrl},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'A'})}).catch(()=>{});
+      // #endregion
+      logger.info('Initiating Teams call join', { meetingId, joinUrl });
+
+      // Get bot configuration
+      const botConfig = {
+        botId: process.env.MicrosoftAppId,
+        botName: 'AI Interview Bot',
+        callbackUrl: process.env.BOT_CALLING_WEBHOOK_URL || 
+                     `${process.env.BOT_ENDPOINT}/api/calling`,
+      };
+
+      // #region agent log
+      fetch('http://127.0.0.1:7243/ingest/0a6c4048-1168-4714-a7b6-55bf15a73931',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'interviewBot.js:310',message:'botConfig created',data:{botId:botConfig.botId,hasCallbackUrl:!!botConfig.callbackUrl,callbackUrl:botConfig.callbackUrl,hasBOT_ENDPOINT:!!process.env.BOT_ENDPOINT},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'C'})}).catch(()=>{});
+      // #endregion
+      logger.info('Bot config for call join', {
+        botId: botConfig.botId,
+        botName: botConfig.botName,
+        callbackUrl: botConfig.callbackUrl,
+      });
+
+      // Join the call via Graph API
+      const callInfo = await graphService.joinCall(joinUrl, botConfig);
+      // #region agent log
+      fetch('http://127.0.0.1:7243/ingest/0a6c4048-1168-4714-a7b6-55bf15a73931',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'interviewBot.js:320',message:'graphService.joinCall SUCCESS',data:{callId:callInfo?.id,callState:callInfo?.state},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'A'})}).catch(()=>{});
+      // #endregion
+
+      logger.info('Call join initiated successfully', {
+        meetingId,
+        callId: callInfo.id,
+        state: callInfo.state,
+      });
+
+      // Store call info in meeting state
+      const state = this.meetingStates.get(meetingId) || {};
+      state.callId = callInfo.id;
+      state.callState = callInfo.state;
+      state.status = 'call_joining';
+      this.meetingStates.set(meetingId, state);
+
+      return callInfo;
+    } catch (error) {
+      logger.error('Failed to join Teams call', {
+        meetingId,
+        error: error.message,
+        statusCode: error.statusCode,
+        body: error.body,
+        stack: error.stack,
+      });
+      throw error;
     }
   }
 

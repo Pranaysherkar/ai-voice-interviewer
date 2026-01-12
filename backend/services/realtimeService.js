@@ -372,66 +372,22 @@ Keep your responses natural and conversational. Speak clearly and at a moderate 
         break;
 
       case 'response.text.delta':
-        // Text response chunk (streaming)
-        logger.info('Text response delta received', { delta: message.delta });
-        if (this.onResponseText) {
-          this.onResponseText(message.delta);
-        }
+        // Text response chunk (streaming) - disabled to avoid duplicates
+        // Complete text will be handled in response.done instead
+        logger.debug('Text response delta received (ignored - using response.done only)', { delta: message.delta });
+        // Don't call onResponseText here - it will be called once in response.done
         break;
 
       case 'response.output_item.added':
-        // Output item added (might contain text or audio with transcript)
+        // Output item added (text will be handled in response.done to avoid duplicates)
         logger.debug('Response output item added', { item: message.item });
-        if (message.item?.content) {
-          const contentArray = Array.isArray(message.item.content)
-            ? message.item.content
-            : [message.item.content];
-          
-          for (const content of contentArray) {
-            // Handle text content
-            if (content.type === 'text' && content.text) {
-              logger.info('Extracted text from output_item.added', { text: content.text });
-              if (this.onResponseText) {
-                this.onResponseText(content.text);
-              }
-            }
-            // Handle audio content with transcript
-            else if (content.type === 'output_audio' && content.transcript) {
-              logger.info('Extracted transcript from output_audio in output_item.added', { transcript: content.transcript });
-              if (this.onResponseText) {
-                this.onResponseText(content.transcript);
-              }
-            }
-          }
-        }
+        // Don't call onResponseText here - it will be called once in response.done
         break;
 
       case 'response.output_item.done':
-        // Individual output item completed
+        // Individual output item completed (text will be handled in response.done to avoid duplicates)
         logger.debug('Response output item done', { item: message.item });
-        if (message.item?.content) {
-          // Handle array of content items
-          const contentArray = Array.isArray(message.item.content) 
-            ? message.item.content 
-            : [message.item.content];
-          
-          for (const content of contentArray) {
-            // Handle text content
-            if (content.type === 'text' && content.text) {
-              logger.debug('Extracted text from output_item', { text: content.text });
-              if (this.onResponseText) {
-                this.onResponseText(content.text);
-              }
-            }
-            // Handle audio content with transcript
-            else if (content.type === 'output_audio' && content.transcript) {
-              logger.info('Extracted transcript from output_audio in output_item.done', { transcript: content.transcript });
-              if (this.onResponseText) {
-                this.onResponseText(content.transcript);
-              }
-            }
-          }
-        }
+        // Don't call onResponseText here - it will be called once in response.done
         break;
 
       case 'response.done':

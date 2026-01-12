@@ -2,10 +2,16 @@ const express = require('express');
 const router = express.Router();
 const logger = require('../utils/logger');
 const { adapter } = require('../config/bot');
+const { CloudAdapter } = require('botbuilder');
 const InterviewBot = require('../services/interviewBot');
+const TeamsMediaService = require('../services/teamsMediaService');
+const RealtimeService = require('../services/realtimeService');
 
 // Create bot instance (InterviewBot with voice capabilities)
 const bot = new InterviewBot();
+
+// Store active media services by call ID
+const activeMediaServices = new Map(); // callId -> TeamsMediaService
 
 // Bot webhook endpoint - receives all bot activities
 router.post('/messages', async (req, res) => {
@@ -163,25 +169,176 @@ router.post('/messages', async (req, res) => {
 });
 
 // Calling webhook endpoint (for voice calls)
+// This uses the same CloudAdapter as messages, but for media/calling events
 router.post('/calling', async (req, res) => {
   try {
-    logger.info('Calling webhook received', req.body);
+    logger.info('Calling webhook received', { 
+      body: req.body,
+      headers: {
+        contentType: req.headers['content-type'],
+        authorization: !!req.headers.authorization,
+      }
+    });
     
-    // TODO: Implement calling webhook handler
-    // This will handle voice call events from Teams
-    
-    res.status(200).json({
-      success: true,
-      message: 'Calling webhook received',
+    // Use CloudAdapter to process calling events
+    // The adapter handles media session establishment
+    await adapter.process(req, res, async (context) => {
+      logger.info('Processing calling event', {
+        activityType: context.activity.type,
+        callId: context.activity.callId,
+        channelData: context.activity.channelData,
+      });
+      
+      // Extract call information
+      const callId = context.activity.callId || context.activity.channelData?.call?.id;
+      
+      if (!callId) {
+        logger.warn('No call ID found in calling webhook');
+        return;
+      }
+      
+      // Check if this is a call state change
+      const callState = context.activity.channelData?.call?.state;
+      
+      if (callState === 'established' || callState === 'connected') {
+        logger.info('Call established, initializing media', { callId });
+        await initializeMediaForCall(context, callId);
+      } else if (callState === 'terminated' || callState === 'disconnected') {
+        logger.info('Call terminated, cleaning up', { callId });
+        await cleanupMediaService(callId);
+      }
     });
   } catch (error) {
-    logger.error('Error processing calling webhook:', error);
-    res.status(500).json({
-      success: false,
+    logger.error('Error processing calling webhook:', {
       error: error.message,
+      stack: error.stack,
+      body: req.body,
     });
+    
+    // Always return 200 to Teams to prevent retries
+    if (!res.headersSent) {
+      res.status(200).json({
+        success: false,
+        error: error.message,
+      });
+    }
   }
 });
+
+/**
+ * Initialize media for an established call
+ * This is called when CloudAdapter processes a call.established event
+ */
+async function initializeMediaForCall(context, callId) {
+  logger.info('Initializing media for call', { callId });
+  
+  try {
+    // Create media service
+    const mediaService = new TeamsMediaService(callId);
+    
+    // Create RealtimeService for this call
+    const realtimeService = new RealtimeService();
+    
+    // Connect to OpenAI Realtime API with audio modalities
+    await realtimeService.connect({
+      modalities: ['audio', 'text'],
+      voice: 'alloy',
+      instructions: getInterviewInstructions(),
+    });
+    
+    logger.info('RealtimeService connected for call', { callId });
+    
+    // Initialize media service with realtime service
+    mediaService.initialize(realtimeService);
+    
+    // Store media service
+    activeMediaServices.set(callId, mediaService);
+    
+    // CRITICAL: Set up audio sink/source from Teams Media Platform
+    // The CloudAdapter provides these through the turn context
+    // Check if media streams are available in the context
+    if (context.turnState && context.turnState.get('mediaStreams')) {
+      const mediaStreams = context.turnState.get('mediaStreams');
+      
+      if (mediaStreams.audioSink) {
+        mediaService.setAudioSink(mediaStreams.audioSink);
+        logger.info('Audio sink configured', { callId });
+      }
+      
+      if (mediaStreams.audioSource) {
+        mediaService.setAudioSource(mediaStreams.audioSource);
+        logger.info('Audio source configured', { callId });
+      }
+    } else {
+      logger.warn('No media streams in turn context - audio may not work', { callId });
+    }
+    
+    logger.info('Media service fully initialized', { 
+      callId,
+      status: mediaService.getStatus() 
+    });
+  } catch (error) {
+    logger.error('Failed to initialize media for call', {
+      callId,
+      error: error.message,
+      stack: error.stack,
+    });
+    throw error;
+  }
+}
+
+/**
+ * Cleanup media service for a call
+ */
+async function cleanupMediaService(callId) {
+  logger.info('Cleaning up media service', { callId });
+  
+  const mediaService = activeMediaServices.get(callId);
+  
+  if (mediaService) {
+    try {
+      mediaService.stop();
+      
+      // Disconnect RealtimeService
+      if (mediaService.realtimeService) {
+        mediaService.realtimeService.disconnect();
+      }
+      
+      activeMediaServices.delete(callId);
+      
+      logger.info('Media service cleaned up', { callId });
+    } catch (error) {
+      logger.error('Error cleaning up media service', {
+        callId,
+        error: error.message,
+      });
+    }
+  }
+}
+
+/**
+ * Get interview instructions for OpenAI
+ */
+function getInterviewInstructions() {
+  return `You are an AI interview assistant conducting a professional technical interview via voice.
+
+When you first speak:
+1. Introduce yourself: "Hello! I'm your AI interview assistant. I'm here to conduct your interview today."
+2. Ask for introduction: "Could you please introduce yourself? Tell me your name and a bit about your background."
+3. Listen carefully to their response.
+4. Acknowledge warmly: "Thank you for the introduction! It's great to meet you."
+5. Transition: "Now let's begin the interview. I'll ask you some questions based on the job description."
+
+During the interview:
+- Ask clear, concise technical questions
+- Listen actively and let them finish speaking
+- Provide thoughtful follow-up questions
+- Be professional but friendly
+- Allow time to think (don't rush)
+- Acknowledge good answers positively
+
+Keep responses natural and conversational. Speak clearly at a moderate pace.`;
+}
 
 // Test endpoint (no authentication required) - for local testing
 router.post('/messages/test', async (req, res) => {

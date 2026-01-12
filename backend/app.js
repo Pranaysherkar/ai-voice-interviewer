@@ -6,6 +6,7 @@ const logger = require('./utils/logger');
 const { errorHandler, notFoundHandler } = require('./utils/errorHandler');
 const apiRoutes = require('./routes/api');
 const botRoutes = require('./routes/bot');
+const voiceRoutes = require('./routes/voice');
 
 // Initialize Express app
 const app = express();
@@ -61,6 +62,9 @@ app.use('/api', apiRoutes);
 
 // Bot routes (webhook endpoints)
 app.use('/api', botRoutes);
+
+// Voice routes (for C# calling bot)
+app.use('/api/voice', voiceRoutes);
 
 // 404 handler
 app.use(notFoundHandler);
