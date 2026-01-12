@@ -22,3 +22,8 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+appsettings.json
+appsettings.Development.json
+appsettings.*.json
+!appsettings.example.json

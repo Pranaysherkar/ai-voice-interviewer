@@ -1,0 +1,41 @@
+[33mcommit 07611ccc599e2195279f13fbd0fd098feb83310f[m[33m ([m[1;36mHEAD[m[33m -> [m[1;32mmain[m[33m)[m
+Author: Pranaysherkar <pranaysherkar19@gmail.com>
+Date:   Mon Jan 12 14:52:52 2026 +0530
+
+    Implement voice capabilities for AI Interview Bot, integrating Teams calling features and enhancing audio handling. Added new services for managing voice interviews, audio streaming, and call state management. Updated bot routes to handle voice interactions and configured necessary endpoints for call notifications. Removed outdated documentation files.
+
+backend/AI_INTEGRATION_COMPLETE.md
+backend/FIX_CONNECTORCLIENT_ERROR.md
+backend/TIMEOUT_FIX.md
+backend/TIMEOUT_INCREASE.md
+backend/app.js
+backend/check-call-permissions.js
+backend/routes/bot.js
+backend/routes/voice.js
+backend/services/graphService.js
+backend/services/interviewBot.js
+backend/services/realtimeService.js
+backend/services/teamsMediaService.js
+backend/services/voiceInterviewService.js
+backend/teams-app/manifest.json
+backend/test-call-join.js
+calling-bot/.gitignore
+calling-bot/CallingBot.csproj
+calling-bot/Controllers/CallingController.cs
+calling-bot/Media/AudioBuffer.cs
+calling-bot/Media/AudioSocketHandler.cs
+calling-bot/Media/MediaSessionHandler.cs
+calling-bot/Models/CallNotification.cs
+calling-bot/Models/CallState.cs
+calling-bot/Models/VoiceRequest.cs
+calling-bot/Models/VoiceResponse.cs
+calling-bot/Program.cs
+calling-bot/Services/CallHandlerService.cs
+calling-bot/Services/CallStateManager.cs
+calling-bot/Services/CommunicationsClientService.cs
+calling-bot/Services/NodeBridgeService.cs
+calling-bot/Services/SpeechService.cs
+calling-bot/Utilities/AudioFormat.cs
+calling-bot/Utilities/CertificateHelper.cs
+calling-bot/appsettings.Development.json
+calling-bot/appsettings.json
