@@ -1,5 +1,12 @@
 const logger = require('../utils/logger');
-const { AUDIO_CONFIG } = require('../config/acs');
+
+// Audio configuration (OpenAI Realtime API requirements)
+const AUDIO_CONFIG = {
+  sampleRate: parseInt(process.env.AUDIO_SAMPLE_RATE || '24000', 10), // OpenAI requires 24kHz
+  channels: parseInt(process.env.AUDIO_CHANNELS || '1', 10), // Mono
+  bitDepth: parseInt(process.env.AUDIO_BIT_DEPTH || '16', 10), // 16-bit PCM
+  frameSize: 480, // 20ms at 24kHz (24000 * 0.02 = 480 samples)
+};
 
 /**
  * Circular buffer for audio streaming
@@ -57,7 +64,7 @@ class CircularBuffer {
 
 /**
  * Audio Bridge Service
- * Handles bidirectional audio streaming between Teams and OpenAI Realtime API
+ * Handles bidirectional audio streaming between your platform and OpenAI Realtime API
  * Manages format conversion and buffer management
  */
 class AudioBridge {
@@ -116,21 +123,20 @@ class AudioBridge {
   }
 
   /**
-   * Convert Teams audio format to OpenAI PCM16 format
-   * Teams typically uses Opus, G.711, or G.722
+   * Convert platform audio format to OpenAI PCM16 format
    * OpenAI requires: PCM16, 24kHz, mono, 16-bit
    * 
-   * @param {Buffer} audioChunk - Raw audio from Teams
+   * @param {Buffer} audioChunk - Raw audio from your platform
    * @returns {Promise<Buffer>} PCM16 audio buffer
    */
-  async convertTeamsToOpenAI(audioChunk) {
+  async convertPlatformToOpenAI(audioChunk) {
     if (!this.isActive) {
       return null;
     }
 
     try {
       // For now, assume audio is already in a compatible format or needs minimal processing
-      // In production, you would use prism-media or similar to decode Opus/G.711
+      // In production, you would use prism-media or similar to decode audio formats
       // and resample to 24kHz
       
       // If audio is already PCM16, we may need to resample
@@ -141,9 +147,8 @@ class AudioBridge {
       // Ensure 16-bit depth
       // Resample to 24kHz if needed
       
-      // For now, we'll assume Teams provides audio in a format that can be converted
       // The actual conversion would require:
-      // 1. Decode Opus/G.711 using prism-media
+      // 1. Decode audio format using prism-media
       // 2. Resample to 24kHz using a resampling library
       // 3. Convert to mono if stereo
       // 4. Ensure 16-bit depth
@@ -151,34 +156,32 @@ class AudioBridge {
       this.metrics.inputPackets++;
       return processedAudio;
     } catch (error) {
-      logger.error('Error converting Teams audio to OpenAI format:', error);
+      logger.error('Error converting platform audio to OpenAI format:', error);
       this.metrics.droppedPackets++;
       return null;
     }
   }
 
   /**
-   * Convert OpenAI PCM16 format to Teams audio format
+   * Convert OpenAI PCM16 format to platform audio format
    * OpenAI provides: PCM16, 24kHz, mono, 16-bit
-   * Teams expects: Opus, G.711, or G.722
    * 
    * @param {Buffer} audioChunk - PCM16 audio from OpenAI
-   * @returns {Promise<Buffer>} Teams-compatible audio buffer
+   * @returns {Promise<Buffer>} Platform-compatible audio buffer
    */
-  async convertOpenAIToTeams(audioChunk) {
+  async convertOpenAIToPlatform(audioChunk) {
     if (!this.isActive) {
       return null;
     }
 
     try {
       // OpenAI provides PCM16 at 24kHz
-      // Teams may need different format (Opus, G.711, etc.)
+      // Your platform may need different format
       // This is a simplified version - production should use proper audio processing
       
-      // For now, we'll assume Teams can accept PCM16 or we convert it
       // The actual conversion would require:
-      // 1. Resample if Teams needs different sample rate
-      // 2. Encode to Opus/G.711 using prism-media
+      // 1. Resample if platform needs different sample rate
+      // 2. Encode to required format using prism-media
       // 3. Ensure proper channel configuration
 
       let processedAudio = audioChunk;
@@ -186,15 +189,15 @@ class AudioBridge {
       this.metrics.outputPackets++;
       return processedAudio;
     } catch (error) {
-      logger.error('Error converting OpenAI audio to Teams format:', error);
+      logger.error('Error converting OpenAI audio to platform format:', error);
       this.metrics.droppedPackets++;
       return null;
     }
   }
 
   /**
-   * Stream Teams audio to OpenAI
-   * @param {Buffer} audioChunk - Audio chunk from Teams
+   * Stream platform audio to OpenAI
+   * @param {Buffer} audioChunk - Audio chunk from your platform
    * @returns {Promise<Buffer|null>} Converted PCM16 audio or null if not ready
    */
   async streamToOpenAI(audioChunk) {
@@ -204,7 +207,7 @@ class AudioBridge {
 
     try {
       // Convert format
-      const pcm16Audio = await this.convertTeamsToOpenAI(audioChunk);
+      const pcm16Audio = await this.convertPlatformToOpenAI(audioChunk);
       
       if (!pcm16Audio) {
         return null;
@@ -221,17 +224,17 @@ class AudioBridge {
 
       return null;
     } catch (error) {
-      logger.error('Error streaming Teams audio to OpenAI:', error);
+      logger.error('Error streaming platform audio to OpenAI:', error);
       return null;
     }
   }
 
   /**
-   * Stream OpenAI audio to Teams
+   * Stream OpenAI audio to platform
    * @param {Buffer} audioChunk - PCM16 audio from OpenAI
-   * @returns {Promise<Buffer|null>} Converted Teams audio or null if not ready
+   * @returns {Promise<Buffer|null>} Converted platform audio or null if not ready
    */
-  async streamToTeams(audioChunk) {
+  async streamToPlatform(audioChunk) {
     if (!this.isActive || !audioChunk) {
       return null;
     }
@@ -244,13 +247,13 @@ class AudioBridge {
       const frameSize = AUDIO_CONFIG.frameSize * 2; // 2 bytes per sample
       if (this.outputBuffer.available() >= frameSize) {
         const frame = this.outputBuffer.read(frameSize);
-        const teamsAudio = await this.convertOpenAIToTeams(frame);
-        return teamsAudio;
+        const platformAudio = await this.convertOpenAIToPlatform(frame);
+        return platformAudio;
       }
 
       return null;
     } catch (error) {
-      logger.error('Error streaming OpenAI audio to Teams:', error);
+      logger.error('Error streaming OpenAI audio to platform:', error);
       return null;
     }
   }

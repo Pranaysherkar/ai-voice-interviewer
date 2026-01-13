@@ -7,6 +7,7 @@ import JobDescriptions from './pages/JobDescriptions'
 import QuestionBanks from './pages/QuestionBanks'
 import Interviews from './pages/Interviews'
 import Feedback from './pages/Feedback'
+import Room from './pages/Room'
 
 function App() {
   return (
@@ -20,6 +21,7 @@ function App() {
             <Route path="/question-banks" element={<QuestionBanks />} />
             <Route path="/interviews" element={<Interviews />} />
             <Route path="/feedback/:id?" element={<Feedback />} />
+            <Route path="/room/:roomId" element={<Room />} />
           </Routes>
         </Layout>
       </Router>

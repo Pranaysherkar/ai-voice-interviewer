@@ -18,7 +18,7 @@ class VoiceInterviewService {
   /**
    * Initialize interview session for a call
    * @param {string} callId - Unique call identifier
-   * @param {string} meetingId - Teams meeting ID (optional)
+   * @param {string} meetingId - Meeting ID (optional)
    * @returns {Promise<string>} Initial greeting text
    */
   async initializeCall(callId, meetingId) {

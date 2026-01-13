@@ -14,7 +14,7 @@ const CallStates = {
 
 /**
  * Call State Manager
- * Manages call lifecycle and state transitions for Teams meetings
+ * Manages call lifecycle and state transitions for meetings
  */
 class CallStateManager {
   constructor(meetingId) {

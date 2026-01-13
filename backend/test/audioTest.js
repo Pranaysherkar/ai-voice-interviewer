@@ -46,18 +46,18 @@ async function testAudioBridge() {
 
     // Test 3: Format conversion (simplified)
     console.log('Test 3: Format conversion');
-    const teamsAudio = Buffer.alloc(1000, 0x7F); // Simulated Teams audio
-    const openaiAudio = await audioBridge.convertTeamsToOpenAI(teamsAudio);
-    console.log('✓ Teams → OpenAI conversion:', {
-      inputSize: teamsAudio.length,
+    const platformAudio = Buffer.alloc(1000, 0x7F); // Simulated platform audio
+    const openaiAudio = await audioBridge.convertPlatformToOpenAI(platformAudio);
+    console.log('✓ Platform → OpenAI conversion:', {
+      inputSize: platformAudio.length,
       outputSize: openaiAudio?.length || 0,
     });
 
     const openaiResponse = Buffer.alloc(960, 0x80); // Simulated OpenAI response
-    const teamsResponse = await audioBridge.convertOpenAIToTeams(openaiResponse);
-    console.log('✓ OpenAI → Teams conversion:', {
+    const platformResponse = await audioBridge.convertOpenAIToPlatform(openaiResponse);
+    console.log('✓ OpenAI → Platform conversion:', {
       inputSize: openaiResponse.length,
-      outputSize: teamsResponse?.length || 0,
+      outputSize: platformResponse?.length || 0,
     });
 
     audioBridge.stop();

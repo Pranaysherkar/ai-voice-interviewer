@@ -14,11 +14,11 @@ class RealtimeService {
     this.sessionConfigured = false;
     this.pendingConfig = null;
     this.apiKey = getEnv('OPENAI_API_KEY', 'OpenAI API key');
-    this.model = getEnv('INTERVIEW_MODEL', 'Interview model') || 'gpt-4o-mini-realtime-preview';
+    this.model = getEnv('INTERVIEW_MODEL', 'Interview model');
     
     // Azure OpenAI configuration
     this.azureEndpoint = getEnv('AZURE_OPENAI_ENDPOINT', 'Azure OpenAI endpoint');
-    this.azureApiVersion = getEnv('AZURE_OPENAI_API_VERSION', 'Azure OpenAI API version') || '2024-02-15-preview';
+    this.azureApiVersion = getEnv('AZURE_OPENAI_API_VERSION', 'Azure OpenAI API version');
     this.azureDeploymentName = getEnv('AZURE_OPENAI_DEPLOYMENT_NAME', 'Azure OpenAI deployment name');
     
     // Determine if using Azure OpenAI
@@ -206,35 +206,52 @@ class RealtimeService {
     // Determine modalities - use config if provided, otherwise default to text+audio
     const modalities = config.modalities || ['text'];
     
-    const sessionConfig = {
-      type: 'session.update',
-      session: {
-        modalities: modalities,
-        instructions: config.instructions || this.getDefaultInstructions(),
-      },
-    };
+    // Store instructions for use in response.create messages
+    this.sessionInstructions = config.instructions || this.getDefaultInstructions();
+    
+    // Azure OpenAI Realtime API may not support session.update
+    // Skip session.update entirely and rely on default session
+    // Instructions will be sent with each response.create instead
+    const sessionConfig = null;
+
+    // #region agent log
+    fetch('http://127.0.0.1:7243/ingest/0a6c4048-1168-4714-a7b6-55bf15a73931',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'realtimeService.js:220',message:'sessionConfig before audio check',data:{sessionConfig:JSON.parse(JSON.stringify(sessionConfig)),modalitiesIncludesAudio:modalities.includes('audio')},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'B,D'})}).catch(()=>{});
+    // #endregion
 
     // Only add audio-related config if audio is in modalities
     if (modalities.includes('audio')) {
-      sessionConfig.session.voice = config.voice || 'alloy';
-      sessionConfig.session.input_audio_format = 'pcm16';
-      sessionConfig.session.output_audio_format = 'pcm16';
-      sessionConfig.session.input_audio_transcription = {
-        model: 'whisper-1',
-      };
-      sessionConfig.session.turn_detection = {
-        type: 'server_vad',
-        threshold: 0.5,
-        prefix_padding_ms: 300,
-        silence_duration_ms: 500,
-      };
+      // #region agent log
+      fetch('http://127.0.0.1:7243/ingest/0a6c4048-1168-4714-a7b6-55bf15a73931',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'realtimeService.js:224',message:'Adding audio config - BEFORE',data:{voiceToAdd:config.voice||'alloy'},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'A,B,E'})}).catch(()=>{});
+      // #endregion
+
+      // Azure OpenAI Realtime API has limited session.update support
+      // Most audio config is not supported in session.update
+      // Only basic instructions are typically supported
+
+      // #region agent log
+      fetch('http://127.0.0.1:7243/ingest/0a6c4048-1168-4714-a7b6-55bf15a73931',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'realtimeService.js:241',message:'Adding audio config - AFTER',data:{sessionConfig:JSON.parse(JSON.stringify(sessionConfig))},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'A,E'})}).catch(()=>{});
+      // #endregion
     }
 
-    this.send(sessionConfig);
-    logger.info('Realtime session configured', { 
-      modalities: modalities,
-      hasInstructions: !!sessionConfig.session.instructions 
-    });
+    // #region agent log
+    fetch('http://127.0.0.1:7243/ingest/0a6c4048-1168-4714-a7b6-55bf15a73931',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'realtimeService.js:245',message:'Final sessionConfig before send',data:{finalConfig:sessionConfig ? JSON.parse(JSON.stringify(sessionConfig)) : null, willSendToAzure:this.isAzure},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'A,C,E'})}).catch(()=>{});
+    // #endregion
+
+    // Only send session.update if we have a valid config
+    if (sessionConfig) {
+      this.send(sessionConfig);
+    }
+    if (sessionConfig) {
+      logger.info('Realtime session configured with update', {
+        modalities: modalities,
+        hasInstructions: !!sessionConfig.session.instructions
+      });
+    } else {
+      logger.info('Realtime session configured (using defaults)', {
+        modalities: modalities,
+        skippedSessionUpdate: true
+      });
+    }
     
     // Mark session as configured
     this.sessionConfigured = true;
@@ -245,24 +262,31 @@ class RealtimeService {
    * @returns {string}
    */
   getDefaultInstructions() {
-    return `You are an AI interview assistant conducting a professional technical interview.
+    return `LANGUAGE: English only - you must speak English at all times.
 
-When the meeting starts:
-1. Introduce yourself: "Hello! I'm your AI interview assistant. I'm here to conduct your interview today."
+You are an AI interview assistant conducting a professional technical interview.
+
+IMPORTANT: Do NOT speak automatically when the session starts. Wait for the user to speak first. Only respond when the user asks a question or makes a statement.
+
+When the user first speaks to you:
+1. Introduce yourself in English: "Hello! I'm your AI interview assistant. I'm here to conduct your interview today."
 2. Ask for candidate introduction: "Could you please introduce yourself? Tell me your name and a bit about your background."
 3. Listen to their response carefully.
-4. Acknowledge their introduction warmly.
+4. Acknowledge their introduction warmly in English.
 5. Then say: "Great! Let's begin the interview. I'll ask you some questions based on the job description."
 
 During the interview:
-- Ask clear, concise questions
-- Listen actively to responses
-- Provide thoughtful follow-up questions
+- Speak English at all times
+- Ask clear, concise questions in English
+- Listen actively to responses - wait for the user to finish speaking completely
+- Provide thoughtful follow-up questions in English
 - Be professional but friendly
 - Allow time for the candidate to think
-- Acknowledge good answers positively
+- Acknowledge good answers positively in English
+- Wait for the user to finish speaking before you respond
+- Do not interrupt the user
 
-Keep your responses natural and conversational. Speak clearly and at a moderate pace.`;
+Keep your responses natural and conversational. Speak clearly and at a moderate pace in English.`;
   }
 
   /**
@@ -297,11 +321,44 @@ Keep your responses natural and conversational. Speak clearly and at a moderate 
 
   /**
    * Commit audio input (signal end of audio)
+   * For Azure OpenAI, also trigger response with audio configuration
    */
   commitAudio() {
     this.send({
       type: 'input_audio_buffer.commit',
     });
+    
+    // For Azure OpenAI, trigger response with audio configuration after commit
+    // Note: gpt-4o-mini-realtime-preview automatically transcribes audio internally
+    // We wait a bit longer to ensure transcription is complete before responding
+    if (this.isAzure) {
+      // Wait longer to ensure Azure has time to transcribe the audio
+      // The model processes transcription as audio comes in, but needs a moment after commit
+      setTimeout(() => {
+        const responseConfig = {
+          type: 'response.create',
+          response: {
+            modalities: ['audio', 'text'],
+            voice: 'alloy',
+            instructions: `SYSTEM LANGUAGE: en-US
+
+You are an ENGLISH-ONLY AI assistant. You MUST ALWAYS respond in ENGLISH language.
+
+CRITICAL RULES:
+- Output language: ENGLISH ONLY 
+- Never use any language except English
+- If user speaks another language, respond in English
+- All your responses must be in English
+
+` + (this.sessionInstructions || this.getDefaultInstructions()),
+            temperature: 0.7,
+            max_output_tokens: 4096
+          }
+        };
+        logger.info('🎤 Triggering audio response after commit - model auto-transcribes audio internally');
+        this.send(responseConfig);
+      }, 300); // Increased from 100ms to 300ms to allow transcription to complete
+    }
   }
 
   /**
@@ -323,10 +380,33 @@ Keep your responses natural and conversational. Speak clearly and at a moderate 
       },
     });
 
-    // Trigger response
-    this.send({
+    // Trigger response with audio configuration for Azure OpenAI
+    const responseConfig = {
       type: 'response.create',
-    });
+    };
+    
+    // For Azure OpenAI, nest configuration under 'response' object
+    if (this.isAzure) {
+      responseConfig.response = {
+        modalities: ['audio', 'text'],
+        voice: 'alloy',
+        instructions: `SYSTEM LANGUAGE: en-US
+
+You are an ENGLISH-ONLY AI assistant. You MUST ALWAYS respond in ENGLISH language.
+
+CRITICAL RULES:
+- Output language: ENGLISH ONLY
+- Never use any language except English
+- If user speaks another language, respond in English
+- All your responses must be in English
+
+` + (this.sessionInstructions || this.getDefaultInstructions()),
+        temperature: 0.7,
+        max_output_tokens: 4096
+      };
+    }
+    
+    this.send(responseConfig);
   }
 
   /**
@@ -342,6 +422,9 @@ Keep your responses natural and conversational. Speak clearly and at a moderate 
    * @param {Object} message - Received message
    */
   handleMessage(message) {
+    // Log all message types for debugging
+    logger.debug('handleMessage called', { type: message.type });
+    
     switch (message.type) {
       case 'session.created':
         // Already handled in connect() message handler
@@ -357,15 +440,78 @@ Keep your responses natural and conversational. Speak clearly and at a moderate 
         break;
 
       case 'response.audio.delta':
-        // Audio response chunk received
-        if (this.onAudioResponse) {
-          const audioBuffer = Buffer.from(message.delta, 'base64');
-          this.onAudioResponse(audioBuffer);
+        // Audio response chunk received (standard OpenAI format)
+        logger.info('🔊 Audio delta received', { 
+          deltaLength: message.delta?.length || 0,
+          hasCallback: !!this.onAudioResponse 
+        });
+        if (this.onAudioResponse && message.delta) {
+          try {
+            const audioBuffer = Buffer.from(message.delta, 'base64');
+            logger.info('🔊 Calling onAudioResponse callback', { 
+              bufferSize: audioBuffer.length 
+            });
+            this.onAudioResponse(audioBuffer);
+            logger.info('🔊 Audio delta processed and forwarded', { 
+              bufferSize: audioBuffer.length 
+            });
+          } catch (error) {
+            logger.error('❌ Error processing audio delta', { error: error.message, stack: error.stack });
+          }
+        } else {
+          if (!this.onAudioResponse) {
+            logger.error('❌ Audio delta received but NO CALLBACK registered');
+          }
+          if (!message.delta) {
+            logger.error('❌ Audio delta received but delta is EMPTY');
+          }
+        }
+        break;
+
+      case 'response.output_audio.delta':
+        // Audio response chunk received (Azure OpenAI format)
+        logger.info('🔊 Azure audio delta received', { 
+          deltaLength: message.delta?.length || 0,
+          hasCallback: !!this.onAudioResponse,
+          responseId: message.response_id,
+          itemId: message.item_id
+        });
+        if (this.onAudioResponse && message.delta) {
+          try {
+            const audioBuffer = Buffer.from(message.delta, 'base64');
+            logger.info('🔊 Processing Azure audio delta', { 
+              bufferSize: audioBuffer.length 
+            });
+            this.onAudioResponse(audioBuffer);
+            logger.info('🔊 Azure audio delta forwarded to client', { 
+              bufferSize: audioBuffer.length 
+            });
+          } catch (error) {
+            logger.error('❌ Error processing Azure audio delta', { error: error.message, stack: error.stack });
+          }
+        } else {
+          if (!this.onAudioResponse) {
+            logger.error('❌ Azure audio delta received but NO CALLBACK registered');
+          }
+          if (!message.delta) {
+            logger.error('❌ Azure audio delta received but delta is EMPTY');
+          }
         }
         break;
 
       case 'response.audio.done':
-        logger.info('Audio response complete');
+        logger.info('Audio response complete (standard OpenAI)');
+        // Reset audio started flag
+        this._audioStarted = false;
+        if (this.onAudioComplete) {
+          this.onAudioComplete();
+        }
+        break;
+
+      case 'response.output_audio.done':
+        logger.info('🔊 Azure audio response complete');
+        // Reset audio started flag
+        this._audioStarted = false;
         if (this.onAudioComplete) {
           this.onAudioComplete();
         }
@@ -379,26 +525,95 @@ Keep your responses natural and conversational. Speak clearly and at a moderate 
         break;
 
       case 'response.output_item.added':
-        // Output item added (text will be handled in response.done to avoid duplicates)
-        logger.debug('Response output item added', { item: message.item });
+        // Output item added - check if it contains audio
+        logger.info('📦 Response output item added', { 
+          itemType: message.item?.type,
+          hasContent: !!message.item?.content,
+          item: message.item 
+        });
+        
+        // Check if this is audio output item
+        if (message.item?.type === 'output_item' && message.item?.content) {
+          const contents = Array.isArray(message.item.content) ? message.item.content : [message.item.content];
+          for (const content of contents) {
+            if (content.type === 'output_audio' && content.audio) {
+              // Azure might send audio data here
+              logger.info('🔊 Audio data found in output_item.added', { 
+                audioLength: content.audio?.length || 0 
+              });
+              if (this.onAudioResponse && content.audio) {
+                try {
+                  const audioBuffer = Buffer.from(content.audio, 'base64');
+                  this.onAudioResponse(audioBuffer);
+                } catch (error) {
+                  logger.error('Error processing audio from output_item.added', { error: error.message });
+                }
+              }
+            }
+          }
+        }
         // Don't call onResponseText here - it will be called once in response.done
         break;
 
       case 'response.output_item.done':
-        // Individual output item completed (text will be handled in response.done to avoid duplicates)
-        logger.debug('Response output item done', { item: message.item });
+        // Individual output item completed - check if it contains audio
+        logger.info('✅ Response output item done', { 
+          itemType: message.item?.type,
+          hasContent: !!message.item?.content,
+          item: message.item 
+        });
+        
+        // Check if this is audio output item
+        if (message.item?.type === 'output_item' && message.item?.content) {
+          const contents = Array.isArray(message.item.content) ? message.item.content : [message.item.content];
+          for (const content of contents) {
+            if (content.type === 'output_audio' && content.audio) {
+              // Azure might send audio data here
+              logger.info('🔊 Audio data found in output_item.done', { 
+                audioLength: content.audio?.length || 0 
+              });
+              if (this.onAudioResponse && content.audio) {
+                try {
+                  const audioBuffer = Buffer.from(content.audio, 'base64');
+                  this.onAudioResponse(audioBuffer);
+                } catch (error) {
+                  logger.error('Error processing audio from output_item.done', { error: error.message });
+                }
+              }
+            }
+          }
+        }
         // Don't call onResponseText here - it will be called once in response.done
         break;
 
       case 'response.done':
-        logger.info('Response complete', { 
-          response: message.response,
-          status: message.status 
+        logger.info('✅ Response complete', { 
+          responseId: message.response?.id,
+          status: message.response?.status,
+          hasOutput: !!message.response?.output,
+          outputModalities: message.response?.output_modalities
         });
+        
+        // Check if response contains audio data directly
+        if (message.response?.audio?.output?.data) {
+          logger.info('🔊 Audio data found in response.done', { 
+            dataLength: message.response.audio.output.data?.length || 0 
+          });
+          if (this.onAudioResponse) {
+            try {
+              const audioBuffer = Buffer.from(message.response.audio.output.data, 'base64');
+              this.onAudioResponse(audioBuffer);
+            } catch (error) {
+              logger.error('Error processing audio from response.done', { error: error.message });
+            }
+          }
+        }
         
         // Check if response contains text or audio with transcript
         if (message.response?.output) {
-          logger.debug('Response output found', { output: message.response.output });
+          logger.info('📋 Response output found', { 
+            outputCount: Array.isArray(message.response.output) ? message.response.output.length : 1 
+          });
           // Handle output array
           const outputArray = Array.isArray(message.response.output) 
             ? message.response.output 
@@ -407,7 +622,7 @@ Keep your responses natural and conversational. Speak clearly and at a moderate 
           for (const output of outputArray) {
             // Direct text output
             if (output.type === 'text' && output.text && this.onResponseText) {
-              logger.debug('Extracted text from response.done', { text: output.text });
+              logger.info('🤖 AI RESPONSE:', output.text);
               this.onResponseText(output.text);
             } 
             // Message with content array
@@ -419,13 +634,29 @@ Keep your responses natural and conversational. Speak clearly and at a moderate 
               for (const content of contentArray) {
                 // Text content
                 if (content.type === 'text' && content.text && this.onResponseText) {
-                  logger.info('Extracted text from response.done content', { text: content.text });
+                  logger.info('🤖 AI RESPONSE:', content.text);
                   this.onResponseText(content.text);
                 }
                 // Audio content with transcript
-                else if (content.type === 'output_audio' && content.transcript && this.onResponseText) {
-                  logger.info('Extracted transcript from output_audio in response.done', { transcript: content.transcript });
-                  this.onResponseText(content.transcript);
+                else if (content.type === 'output_audio') {
+                  if (content.transcript) {
+                    logger.info('🤖 AI RESPONSE:', content.transcript);
+                    if (this.onResponseText) {
+                      this.onResponseText(content.transcript);
+                    }
+                  }
+                  // Check if audio data is in content
+                  if (content.audio && this.onAudioResponse) {
+                    logger.info('🔊 Audio data found in output_audio content', { 
+                      audioLength: content.audio?.length || 0 
+                    });
+                    try {
+                      const audioBuffer = Buffer.from(content.audio, 'base64');
+                      this.onAudioResponse(audioBuffer);
+                    } catch (error) {
+                      logger.error('Error processing audio from output_audio content', { error: error.message });
+                    }
+                  }
                 }
               }
             }
@@ -446,13 +677,15 @@ Keep your responses natural and conversational. Speak clearly and at a moderate 
 
       case 'input_audio_buffer.speech_stopped':
         logger.info('User stopped speaking');
+        // Azure automatically commits audio when speech stops
+        // We'll trigger response.create in commitAudio() if needed
         if (this.onUserSpeechStop) {
           this.onUserSpeechStop();
         }
         break;
 
       case 'conversation.item.input_audio_transcription.completed':
-        logger.info('Transcription:', message.transcript);
+        logger.info('🎤 USER TRANSCRIPT:', message.transcript);
         if (this.onTranscription) {
           this.onTranscription(message.transcript);
         }
@@ -462,8 +695,35 @@ Keep your responses natural and conversational. Speak clearly and at a moderate 
         logger.error('Realtime API error:', message.error);
         break;
 
+      case 'response.output_audio_transcript.delta':
+        // Transcript delta - we'll get full transcript in response.done
+        logger.debug('Transcript delta received', { delta: message.delta });
+        break;
+
+      case 'response.output_audio_transcript.done':
+        // Full AI transcript available (this is the AI's response transcript, not user)
+        if (message.transcript) {
+          logger.info('🤖 AI RESPONSE:', message.transcript);
+          if (this.onResponseText) {
+            this.onResponseText(message.transcript);
+          }
+        }
+        break;
+
       default:
-        logger.debug('Realtime API message:', message.type);
+        // Log only truly unknown message types (not the ones we handle above)
+        if (!message.type.startsWith('response.output_audio') && 
+            !message.type.startsWith('response.output_audio_transcript') &&
+            !message.type.startsWith('conversation.item') &&
+            !message.type.startsWith('input_audio_buffer') &&
+            message.type !== 'response.created' &&
+            message.type !== 'response.content_part.added' &&
+            message.type !== 'response.content_part.done') {
+          logger.debug('📨 Unknown message type:', { 
+            type: message.type,
+            keys: Object.keys(message)
+          });
+        }
     }
   }
 

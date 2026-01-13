@@ -1,4 +1,5 @@
-import { NavLink } from 'react-router-dom'
+import { useState } from 'react'
+import { NavLink, useNavigate } from 'react-router-dom'
 import { 
   LayoutDashboard, 
   Users, 
@@ -6,8 +7,10 @@ import {
   HelpCircle, 
   Calendar, 
   MessageSquare,
-  Building2
+  Building2,
+  Video
 } from 'lucide-react'
+import { createRoom } from '../services/api'
 
 const menuItems = [
   { path: '/', icon: LayoutDashboard, label: 'Dashboard' },
@@ -19,6 +22,30 @@ const menuItems = [
 ]
 
 const Sidebar = ({ isOpen, onClose }) => {
+  const navigate = useNavigate()
+  const [isCreating, setIsCreating] = useState(false)
+
+  const handleCreateRoom = async () => {
+    try {
+      setIsCreating(true)
+      const response = await createRoom()
+      
+      if (response.success && response.roomId) {
+        // Navigate to room page
+        navigate(`/room/${response.roomId}`)
+        onClose() // Close sidebar on mobile
+      } else {
+        console.error('Failed to create room:', response)
+        alert('Failed to create room. Please try again.')
+      }
+    } catch (error) {
+      console.error('Error creating room:', error)
+      alert(`Error: ${error.message || 'Failed to create room'}`)
+    } finally {
+      setIsCreating(false)
+    }
+  }
+
   return (
     <>
       <aside
@@ -37,6 +64,18 @@ const Sidebar = ({ isOpen, onClose }) => {
             <h1 className="text-xl font-bold text-primary dark:text-dark-primary">
               AI Interviewer
             </h1>
+          </div>
+
+          {/* Create Room Button */}
+          <div className="px-4 pt-4 pb-2">
+            <button
+              onClick={handleCreateRoom}
+              disabled={isCreating}
+              className="w-full flex items-center justify-center gap-2 px-4 py-3 rounded-lg bg-primary text-white dark:bg-dark-primary hover:bg-primary/90 dark:hover:bg-dark-primary/90 transition-colors duration-200 font-medium shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              <Video className="w-5 h-5" />
+              <span>{isCreating ? 'Creating...' : 'Create Room'}</span>
+            </button>
           </div>
 
           {/* Navigation */}

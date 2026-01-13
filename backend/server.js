@@ -5,6 +5,8 @@ const { getIntEnv, getEnv } = require('./utils/envValidator');
 const { testConnection: testDbConnection, closePool } = require('./config/database');
 const { testConnection: testQdrantConnection } = require('./config/qdrant');
 const { testConnection: testOpenAIConnection } = require('./config/openai');
+const { initializeWebSocketServer, shutdown: shutdownWebSocket } = require('./services/roomWebSocketServer');
+const roomService = require('./services/roomService');
 
 const portValue = getIntEnv('PORT', 'Server port');
 const PORT = portValue ? portValue : 3000;
@@ -13,10 +15,28 @@ const PORT = portValue ? portValue : 3000;
 async function gracefulShutdown(signal) {
   logger.info(`${signal} received. Starting graceful shutdown...`);
 
+  // Close WebSocket server
+  try {
+    shutdownWebSocket();
+    logger.info('WebSocket server closed');
+  } catch (error) {
+    logger.error('Error closing WebSocket server:', error);
+  }
+
+  // Shutdown room service
+  try {
+    roomService.shutdown();
+    logger.info('Room service shut down');
+  } catch (error) {
+    logger.error('Error shutting down room service:', error);
+  }
+
   // Close server
-  server.close(() => {
-    logger.info('HTTP server closed');
-  });
+  if (server) {
+    server.close(() => {
+      logger.info('HTTP server closed');
+    });
+  }
 
   // Close database connections
   try {
@@ -71,6 +91,9 @@ async function startServer() {
     const server = app.listen(PORT, () => {
       logger.info(`Server is running on port ${PORT}`);
       logger.info(`Environment: ${nodeEnv}`);
+      
+      // Initialize WebSocket server after HTTP server is ready
+      initializeWebSocketServer(server);
     });
 
     // Handle graceful shutdown

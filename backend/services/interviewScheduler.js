@@ -1,10 +1,9 @@
 const logger = require('../utils/logger');
-const graphService = require('./graphService');
 const { query } = require('../config/database');
 
 /**
  * Interview Scheduler Service
- * Handles interview scheduling, Teams meeting creation, and n8n workflow triggers
+ * Handles interview scheduling, meeting creation, and n8n workflow triggers
  */
 class InterviewScheduler {
   /**
@@ -47,13 +46,10 @@ class InterviewScheduler {
 
       const meetingSubject = `AI Interview - ${jd?.position || 'Technical Interview'} - ${candidate?.name || 'Candidate'}`;
 
-      // Create Teams meeting
-      const meeting = await this.createTeamsMeeting({
-        subject: meetingSubject,
-        startDateTime: scheduledDateTime.toISOString(),
-        endDateTime: endDateTime.toISOString(),
-        attendees: interviewData.candidateEmail ? [interviewData.candidateEmail] : [],
-      });
+      // TODO: Create meeting on your own platform
+      // Generate a meeting link for your platform
+      const meetingId = `meeting-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
+      const meetingLink = `${process.env.PLATFORM_URL || 'https://your-platform.com'}/interview/${meetingId}`;
 
       // Create interview record in PostgreSQL
       const interviewResult = await query(
@@ -68,8 +64,8 @@ class InterviewScheduler {
           scheduledDateTime,
           interviewData.scheduledTime,
           interviewData.timezone || 'UTC',
-          meeting.joinUrl,
-          meeting.meetingId,
+          meetingLink,
+          meetingId,
           'scheduled',
         ]
       );
@@ -78,7 +74,7 @@ class InterviewScheduler {
 
       logger.info('Interview scheduled successfully', {
         interviewId: interview.id,
-        meetingId: meeting.meetingId,
+        meetingId: meetingId,
       });
 
       // TODO: Trigger n8n workflow for email notification
@@ -86,7 +82,11 @@ class InterviewScheduler {
 
       return {
         interview,
-        meeting,
+        meeting: {
+          meetingId,
+          joinUrl: meetingLink,
+          subject: meetingSubject,
+        },
       };
     } catch (error) {
       logger.error('Failed to schedule interview:', error);
@@ -94,43 +94,6 @@ class InterviewScheduler {
     }
   }
 
-  /**
-   * Create a Teams meeting
-   * @param {Object} meetingData - Meeting details
-   * @param {string} meetingData.subject - Meeting subject
-   * @param {Date} meetingData.startDateTime - Meeting start time (ISO string)
-   * @param {Date} meetingData.endDateTime - Meeting end time (ISO string)
-   * @param {Array<string>} meetingData.attendees - Attendee email addresses
-   * @returns {Promise<Object>} Teams meeting details with join link
-   */
-  async createTeamsMeeting(meetingData) {
-    try {
-      logger.info('Creating Teams meeting', meetingData);
-
-      // Validate required fields
-      if (!meetingData.startDateTime || !meetingData.endDateTime) {
-        throw new Error('startDateTime and endDateTime are required');
-      }
-
-      // Create meeting via Graph API
-      const meeting = await graphService.createOnlineMeeting({
-        subject: meetingData.subject || 'AI Interview',
-        startDateTime: meetingData.startDateTime,
-        endDateTime: meetingData.endDateTime,
-        attendees: meetingData.attendees || [],
-      });
-
-      logger.info('Teams meeting created successfully', {
-        meetingId: meeting.meetingId,
-        joinUrl: meeting.joinUrl,
-      });
-
-      return meeting;
-    } catch (error) {
-      logger.error('Failed to create Teams meeting:', error);
-      throw error;
-    }
-  }
 
   /**
    * Trigger n8n workflow for interview scheduling
@@ -155,7 +118,7 @@ class InterviewScheduler {
    * @param {string} emailData.candidateEmail - Candidate email
    * @param {string} emailData.subject - Email subject
    * @param {string} emailData.body - Email body
-   * @param {string} emailData.meetingLink - Teams meeting link
+   * @param {string} emailData.meetingLink - Meeting link
    * @returns {Promise<Object>} Email send confirmation
    */
   async sendInterviewEmail(emailData) {
